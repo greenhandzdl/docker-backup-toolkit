@@ -4,7 +4,7 @@ import click
 
 
 @click.group()
-@click.version_option()
+@click.version_option(version="0.1.0")
 def cli():
     """Container Backup Toolkit - 可扩展的容器数据备份工具"""
     pass
