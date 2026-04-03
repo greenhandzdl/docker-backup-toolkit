@@ -10,6 +10,8 @@ from docker_backup.provider.volume import VolumeProvider
 
 # 导入以触发注册
 import docker_backup.provider.volume  # noqa: F401
+import docker_backup.provider.container  # noqa: F401
+import docker_backup.provider.image  # noqa: F401
 
 __all__ = [
     "BaseProvider",

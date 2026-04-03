@@ -4,8 +4,10 @@ from pathlib import Path
 from typing import List, Optional
 
 from docker_backup.storage.base import BaseStorage
+from docker_backup.storage.registry import register_storage
 
 
+@register_storage("local")
 class LocalStorage(BaseStorage):
     """本地文件系统存储后端"""
 
