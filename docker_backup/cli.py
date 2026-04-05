@@ -3,12 +3,17 @@
 import json
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 
+from docker_backup.provider.base import BackupMetadata
 from docker_backup.provider.registry import get_provider, list_providers
 from docker_backup.runtime import get_runtime
 from docker_backup.storage.registry import get_storage_class
+
+if TYPE_CHECKING:
+    from docker_backup.storage.base import BaseStorage
 
 
 def get_default_backup_path() -> str:
@@ -25,13 +30,77 @@ def cli():
     pass
 
 
+def _get_storage_for_channel(channel) -> "BaseStorage":
+    """根据渠道获取存储实例"""
+    from docker_backup.storage.base import BaseStorage
+
+    storage_class = get_storage_class(channel.type)
+    if storage_class is None:
+        raise ValueError(f"不支持的存储后端: {channel.type}")
+    return storage_class(channel.path)
+
+
+def _backup_to_channel(
+    provider, runtime_instance, target, storage_instance, channel_name,
+    compress=False, compress_level=3
+) -> BackupMetadata:
+    """执行备份到单个渠道"""
+    return provider.backup(
+        runtime_instance, target, storage_instance,
+        compress=compress, compress_level=compress_level
+    )
+
+
+def _copy_backup_to_channel(
+    metadata: "BackupMetadata", source_storage, target_storage
+):
+    """复制备份文件到另一个渠道"""
+    import shutil
+
+    # 备份文件
+    backup_filename = f"{metadata.backup_id}.tar.gz"
+    data = source_storage.load(backup_filename)
+    if data:
+        target_storage.save(data, backup_filename)
+
+    # 元数据文件
+    meta_filename = f"{metadata.backup_id}.meta.json"
+    meta_data = source_storage.load(meta_filename)
+    if meta_data:
+        target_storage.save(meta_data, meta_filename)
+
+
 @cli.command()
 @click.argument("target", required=False)
 @click.option("--type", "-t", "backup_type", default="volume", help="备份类型 (volume/container/image)")
 @click.option("--runtime", "-r", default="docker", help="容器运行时 (docker/podman)")
 @click.option("--storage", "-s", default="local", help="存储后端 (local)")
 @click.option("--path", "-p", default=None, help="备份存储路径 (默认: ~/.docker-backup)")
-def backup(target, backup_type, runtime, storage, path):
+@click.option(
+    "--all-channels",
+    is_flag=True,
+    default=False,
+    help="备份到所有已启用的存储渠道",
+)
+@click.option(
+    "--channels",
+    "-c",
+    default=None,
+    help="备份到指定渠道 (逗号分隔, 如: local,s3)",
+)
+@click.option(
+    "--compress",
+    is_flag=True,
+    default=False,
+    help="使用 Zstd 压缩 (生成 .tar.zst 文件)",
+)
+@click.option(
+    "--compress-level",
+    type=int,
+    default=3,
+    help="压缩级别 (1-19, 默认: 3)",
+)
+def backup(target, backup_type, runtime, storage, path, all_channels, channels, compress, compress_level):
     """备份指定目标"""
     # 验证备份类型
     provider = get_provider(backup_type)
@@ -67,24 +136,62 @@ def backup(target, backup_type, runtime, storage, path):
         targets = provider.list(runtime_instance)
         for t in targets:
             if hasattr(t, "name"):
-                click.echo(f"  - {t.name}")
+                click.echo(f" - {t.name}")
             else:
-                click.echo(f"  - {t}")
+                click.echo(f" - {t}")
         return
+
+    # 获取需要备份的渠道列表
+    target_channels = []
+    if all_channels or channels:
+        from docker_backup.config import get_config
+
+        cfg = get_config()
+        if all_channels:
+            target_channels = [ch for ch in cfg.plugin.channels if ch.enabled]
+        elif channels:
+            channel_names = [c.strip() for c in channels.split(",")]
+            for ch in cfg.plugin.channels:
+                if ch.name in channel_names:
+                    target_channels.append(ch)
+
+        # 打印渠道信息
+        if target_channels:
+            channel_names_str = ", ".join([ch.name for ch in target_channels])
+            click.echo(f" 渠道: {channel_names_str}")
 
     # 执行备份
     click.echo(f"开始备份: {target}")
-    click.echo(f"  类型: {backup_type}")
-    click.echo(f"  运行时: {runtime}")
-    click.echo(f"  存储: {storage} ({storage_path})")
+    click.echo(f" 类型: {backup_type}")
+    click.echo(f" 运行时: {runtime}")
+    click.echo(f" 存储: {storage} ({storage_path})")
 
     try:
-        metadata = provider.backup(runtime_instance, target, storage_instance)
+        metadata = provider.backup(
+            runtime_instance, target, storage_instance,
+            compress=compress, compress_level=compress_level
+        )
         click.echo(f"备份成功!")
-        click.echo(f"  备份ID: {metadata.backup_id}")
-        click.echo(f"  大小: {metadata.size} bytes")
-        click.echo(f"  校验和: {metadata.checksum[:16]}...")
-        click.echo(f"  路径: {metadata.storage_path}")
+        click.echo(f" 备份ID: {metadata.backup_id}")
+        click.echo(f" 大小: {metadata.size} bytes")
+        click.echo(f" 校验和: {metadata.checksum[:16]}...")
+        click.echo(f" 路径: {metadata.storage_path}")
+
+        # 同步到其他渠道
+        if target_channels:
+            click.echo(f"\n同步到其他渠道...")
+            for ch in target_channels:
+                # 跳过主存储（已在上一步完成）
+                if ch.type == storage and ch.path == storage_path:
+                    continue
+                try:
+                    target_storage = _get_storage_for_channel(ch)
+                    _copy_backup_to_channel(metadata, storage_instance, target_storage)
+                    click.echo(f"  -> {ch.name}: 同步成功")
+                except Exception as sync_err:
+                    click.echo(f"  -> {ch.name}: 同步失败 - {sync_err}", err=True)
+            click.echo("同步完成")
+
     except Exception as e:
         click.echo(f"备份失败: {e}", err=True)
         raise click.Abort()
@@ -144,9 +251,9 @@ def restore(backup_id, backup_type, runtime, storage, path):
 
     # 执行恢复
     click.echo(f"开始恢复: {backup_id}")
-    click.echo(f"  目标: {metadata.target}")
-    click.echo(f"  类型: {backup_type}")
-    click.echo(f"  运行时: {runtime}")
+    click.echo(f" 目标: {metadata.target}")
+    click.echo(f" 类型: {backup_type}")
+    click.echo(f" 运行时: {runtime}")
 
     try:
         success = provider.restore(runtime_instance, metadata, storage_instance)
@@ -191,17 +298,17 @@ def list_cmd(backup_type, runtime):
 
     targets = provider.list(runtime_instance)
     if not targets:
-        click.echo("  (无)")
+        click.echo(" (无)")
         return
 
     for t in targets:
         if hasattr(t, "name"):
             # VolumeInfo 或 ContainerInfo
-            click.echo(f"  - {t.name}")
+            click.echo(f" - {t.name}")
             if hasattr(t, "driver") and t.driver:
-                click.echo(f"    Driver: {t.driver}")
+                click.echo(f" Driver: {t.driver}")
         else:
-            click.echo(f"  - {t}")
+            click.echo(f" - {t}")
 
 
 @cli.command()
@@ -212,9 +319,9 @@ def info():
     click.echo("可用备份类型:")
     if providers:
         for bt, p in providers.items():
-            click.echo(f"  - {bt}: {p.name}")
+            click.echo(f" - {bt}: {p.name}")
     else:
-        click.echo("  (无)")
+        click.echo(" (无)")
 
     # 显示存储后端信息
     from docker_backup.storage.registry import list_storages
@@ -223,9 +330,9 @@ def info():
     click.echo("可用存储后端:")
     if storages:
         for st, sc in storages.items():
-            click.echo(f"  - {st}: {sc.__name__}")
+            click.echo(f" - {st}: {sc.__name__}")
     else:
-        click.echo("  (无)")
+        click.echo(" (无)")
 
     # 显示默认备份路径
     click.echo(f"默认备份路径: {get_default_backup_path()}")
@@ -235,11 +342,11 @@ def info():
 
     config = get_config()
     click.echo("插件配置:")
-    click.echo(f"  镜像: {config.plugin.image}")
+    click.echo(f" 镜像: {config.plugin.image}")
     reg = config.plugin.registry or "(默认)"
     click.echo(f" 仓库: {reg}")
-    click.echo(f"  拉取策略: {config.plugin.pull_policy}")
-    click.echo(f"  超时: {config.plugin.timeout}s")
+    click.echo(f" 拉取策略: {config.plugin.pull_policy}")
+    click.echo(f" 超时: {config.plugin.timeout}s")
 
 
 @cli.group()
@@ -258,7 +365,7 @@ def config_show():
     click.echo("")
     click.echo("插件配置:")
     click.echo(f" 镜像 (image): {cfg.plugin.image}")
-    click.echo(f" 仓库 (registry): {cfg.plugin.registry or "(默认)"}")
+    click.echo(f" 仓库 (registry): {cfg.plugin.registry or '(默认)'}")
     click.echo(f" 拉取策略 (pull_policy): {cfg.plugin.pull_policy}")
     click.echo(f" - always: 总是拉取镜像")
     click.echo(f" - missing: 本地缺失时拉取 (默认)")
@@ -268,7 +375,7 @@ def config_show():
     click.echo("存储渠道:")
     for ch in cfg.plugin.channels:
         status = "启用" if ch.enabled else "禁用"
-        click.echo(f"  [{status}] {ch.name}: {ch.type} -> {ch.path}")
+        click.echo(f" [{status}] {ch.name}: {ch.type} -> {ch.path}")
     click.echo("")
     click.echo("运行时配置:")
     click.echo(f" 默认运行时: {cfg.runtime.default_runtime}")
@@ -341,7 +448,6 @@ def config_set_timeout(seconds):
     click.echo(f"配置已保存到: {config_file}")
 
 
-
 @config.command("set-editor")
 @click.argument("editor")
 def config_set_editor(editor):
@@ -356,6 +462,7 @@ def config_set_editor(editor):
     else:
         click.echo("已清除编辑器设置，将使用环境变量 EDITOR")
     click.echo(f"配置已保存到: {config_file}")
+
 
 @config.group("channel")
 def channel():
@@ -374,8 +481,8 @@ def channel_list():
     for i, ch in enumerate(cfg.plugin.channels, 1):
         status = "✓" if ch.enabled else "✗"
         click.echo(f"{i}. [{status}] {ch.name}")
-        click.echo(f"   类型: {ch.type}")
-        click.echo(f"   路径: {ch.path}")
+        click.echo(f" 类型: {ch.type}")
+        click.echo(f" 路径: {ch.path}")
         click.echo("")
 
 
@@ -541,6 +648,209 @@ def config_edit():
                         continue
                 else:
                     click.echo(f"请手动打开配置文件: {config_file}")
+
+
+# ========== 定时任务命令 ==========
+
+
+@cli.group("schedule")
+def schedule():
+    """定时任务管理"""
+    pass
+
+
+@schedule.command("list")
+def schedule_list():
+    """列出所有定时任务"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+    tasks = scheduler.list_tasks()
+
+    if not tasks:
+        click.echo("暂无定时任务")
+        return
+
+    for task in tasks:
+        status = "✓" if task.enabled else "✗"
+        click.echo(f"\n[{status}] {task.name}")
+        click.echo(f" 目标: {task.target}")
+        click.echo(f" 类型: {task.backup_type}")
+        click.echo(f" 运行时: {task.runtime}")
+        click.echo(f" 存储: {task.storage} ({task.path})")
+
+        if task.schedule_type == "cron":
+            click.echo(f" 调度: Cron - {task.cron}")
+        else:
+            interval_hours = task.interval_seconds / 3600
+            click.echo(f" 调度: 间隔 - {interval_hours:.1f} 小时")
+
+        if task.last_run:
+            click.echo(f" 上次: {task.last_run}")
+        if task.next_run:
+            click.echo(f" 下次: {task.next_run}")
+
+
+@schedule.command("add")
+@click.option("--name", prompt="任务名称", help="任务名称")
+@click.option("--target", prompt="备份目标", help="备份目标（卷名/容器名/镜像名）")
+@click.option("--type", "backup_type", default="volume", help="备份类型 (volume/container/image)")
+@click.option("--runtime", default="docker", help="容器运行时 (docker/podman)")
+@click.option("--storage", default="local", help="存储后端 (local/s3/nfs)")
+@click.option("--path", default="", help="存储路径")
+@click.option(
+    "--schedule-type",
+    "schedule_type",
+    type=click.Choice(["cron", "interval"]),
+    default="cron",
+    help="调度类型",
+)
+@click.option("--cron", default="0 2 * * *", help="Cron 表达式 (当 schedule_type 为 cron 时)")
+@click.option("--interval", "interval_seconds", type=int, default=3600, help="间隔秒数 (当 schedule_type 为 interval 时)")
+def schedule_add(name, target, backup_type, runtime, storage, path, schedule_type, cron, interval_seconds):
+    """添加定时任务"""
+    from docker_backup.scheduler import get_scheduler, ScheduleTask
+
+    scheduler = get_scheduler()
+
+    # 如果没有指定路径，使用默认路径
+    if not path:
+        path = get_default_backup_path()
+
+    task = ScheduleTask(
+        name=name,
+        target=target,
+        backup_type=backup_type,
+        runtime=runtime,
+        storage=storage,
+        path=path,
+        schedule_type=schedule_type,
+        cron=cron if schedule_type == "cron" else "0 2 * * *",
+        interval_seconds=interval_seconds if schedule_type == "interval" else 3600,
+        enabled=True,
+    )
+
+    if scheduler.add_task(task):
+        click.echo(f"已添加定时任务: {name}")
+        if schedule_type == "cron":
+            click.echo(f" 调度: 每天 {cron.split()[1]}:{cron.split()[0]} 执行")
+        else:
+            click.echo(f" 调度: 每 {interval_seconds} 秒执行")
+    else:
+        click.echo(f"错误: 任务 '{name}' 已存在", err=True)
+        raise click.Abort()
+
+
+@schedule.command("remove")
+@click.argument("name")
+def schedule_remove(name):
+    """删除定时任务"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+
+    if scheduler.remove_task(name):
+        click.echo(f"已删除定时任务: {name}")
+    else:
+        click.echo(f"错误: 任务 '{name}' 不存在", err=True)
+        raise click.Abort()
+
+
+@schedule.command("enable")
+@click.argument("name")
+def schedule_enable(name):
+    """启用定时任务"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+
+    if scheduler.enable_task(name):
+        click.echo(f"已启用定时任务: {name}")
+    else:
+        click.echo(f"错误: 任务 '{name}' 不存在", err=True)
+        raise click.Abort()
+
+
+@schedule.command("disable")
+@click.argument("name")
+def schedule_disable(name):
+    """禁用定时任务"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+
+    if scheduler.disable_task(name):
+        click.echo(f"已禁用定时任务: {name}")
+    else:
+        click.echo(f"错误: 任务 '{name}' 不存在", err=True)
+        raise click.Abort()
+
+
+@schedule.command("run")
+@click.argument("name")
+def schedule_run(name):
+    """立即执行定时任务"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+    task = scheduler.get_task(name)
+
+    if not task:
+        click.echo(f"错误: 任务 '{name}' 不存在", err=True)
+        raise click.Abort()
+
+    click.echo(f"执行任务: {name}")
+    success = scheduler.run_task(task)
+
+    if success:
+        click.echo("执行成功")
+    else:
+        click.echo("执行失败", err=True)
+        raise click.Abort()
+
+
+@schedule.command("start")
+@click.option("--daemon", is_flag=True, default=False, help="作为守护进程运行")
+def schedule_start(daemon):
+    """启动定时任务调度器"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+
+    if scheduler._running:
+        click.echo("调度器已在运行中")
+        return
+
+    scheduler.start(daemon=daemon)
+    click.echo("调度器已启动")
+
+    if daemon:
+        click.echo("运行在后台，按 Ctrl+C 停止")
+        try:
+            import time
+
+            while scheduler._running:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            scheduler.stop()
+            click.echo("调度器已停止")
+    else:
+        # 非守护模式，只运行检查一次
+        for task in scheduler.list_tasks():
+            if scheduler._should_run(task):
+                click.echo(f"执行任务: {task.name}")
+                scheduler.run_task(task)
+        click.echo("检查完成")
+
+
+@schedule.command("stop")
+def schedule_stop():
+    """停止定时任务调度器"""
+    from docker_backup.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+    scheduler.stop()
+    click.echo("调度器已停止")
 
 
 def main():

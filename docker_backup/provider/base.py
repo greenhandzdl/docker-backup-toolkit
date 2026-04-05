@@ -76,14 +76,16 @@ class BaseProvider(ABC):
 
     @abstractmethod
     def backup(
-        self, runtime: BaseRuntime, target: str, storage: "BaseStorage"
+        self, runtime: BaseRuntime, target: str, storage: "BaseStorage",
+        compress: bool = False, compress_level: int = 3
     ) -> BackupMetadata:
         """执行备份操作"""
         pass
 
     @abstractmethod
     def restore(
-        self, runtime: BaseRuntime, backup_metadata: BackupMetadata, storage: "BaseStorage"
+        self, runtime: BaseRuntime, backup_metadata: BackupMetadata, storage: "BaseStorage",
+        decompress: bool = False
     ) -> bool:
         """执行恢复操作"""
         pass

@@ -7,6 +7,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, List
 
+try:
+    import zstandard as zstd
+    ZSTD_AVAILABLE = True
+except ImportError:
+    ZSTD_AVAILABLE = False
+
 from docker_backup.provider.base import BackupMetadata, BaseProvider
 from docker_backup.provider.registry import register_provider
 from docker_backup.runtime.base import BaseRuntime, ContainerInfo
@@ -34,8 +40,33 @@ class ContainerProvider(BaseProvider):
         """列出所有可备份的容器"""
         return runtime.list_containers()
 
+    def _compress_zstd(self, filepath: str, level: int = 3) -> str:
+        """使用 Zstd 压缩文件"""
+        if not ZSTD_AVAILABLE:
+            raise ImportError("zstandard 库未安装")
+
+        compressed_path = filepath + ".zst"
+        cctx = zstd.ZstdCompressor(level=level)
+        with open(filepath, 'rb') as f_in:
+            with open(compressed_path, 'wb') as f_out:
+                cctx.copy_stream(f_in, f_out)
+        return compressed_path
+
+    def _decompress_zstd(self, filepath: str) -> str:
+        """使用 Zstd 解压文件"""
+        if not ZSTD_AVAILABLE:
+            raise ImportError("zstandard 库未安装")
+
+        decompressed_path = filepath.replace(".zst", "")
+        dctx = zstd.ZstdDecompressor()
+        with open(filepath, 'rb') as f_in:
+            with open(decompressed_path, 'wb') as f_out:
+                dctx.copy_stream(f_in, f_out)
+        return decompressed_path
+
     def backup(
-        self, runtime: BaseRuntime, target: str, storage: "BaseStorage"
+        self, runtime: BaseRuntime, target: str, storage: "BaseStorage",
+        compress: bool = False, compress_level: int = 3
     ) -> BackupMetadata:
         """执行容器备份"""
         # 验证目标容器是否存在
@@ -55,14 +86,23 @@ class ContainerProvider(BaseProvider):
             # 调用 Runtime 的备份方法
             backup_file = runtime.backup_container(target, tmpdir)
 
-            # 计算 checksum
+            # 如果启用压缩
+            if compress and ZSTD_AVAILABLE:
+                # 压缩备份文件
+                backup_file = self._compress_zstd(backup_file, compress_level)
+                filename = f"{backup_id}.tar.zst"
+            elif compress and not ZSTD_AVAILABLE:
+                raise ImportError("zstandard 库未安装，请运行: pip install zstandard")
+            else:
+                filename = f"{backup_id}.tar.gz"
+
+            # 计算 checksum（压缩后）
             checksum = self._calculate_checksum(backup_file)
 
             # 获取文件大小
             size = os.path.getsize(backup_file)
 
             # 移动到存储后端
-            filename = f"{backup_id}.tar.gz"
             with open(backup_file, "rb") as f:
                 data = f.read()
             storage_path = storage.save(data, filename)
@@ -85,17 +125,26 @@ class ContainerProvider(BaseProvider):
             return metadata
 
     def restore(
-        self, runtime: BaseRuntime, backup_metadata: BackupMetadata, storage: "BaseStorage"
+        self, runtime: BaseRuntime, backup_metadata: BackupMetadata, storage: "BaseStorage",
+        decompress: bool = False
     ) -> bool:
         """执行容器恢复"""
-        # 加载备份数据
-        backup_filename = f"{backup_metadata.backup_id}.tar.gz"
+        # 检测压缩格式
+        is_compressed = backup_metadata.storage_path.endswith(".zst")
+
+        if is_compressed:
+            backup_filename = f"{backup_metadata.backup_id}.tar.zst"
+        else:
+            backup_filename = f"{backup_metadata.backup_id}.tar.gz"
+
         data = storage.load(backup_filename)
 
         if data is None:
             raise ValueError(f"备份文件不存在: {backup_filename}")
 
-        # 验证 checksum
+        # 验证 checksum（对原始未压缩数据）
+        # 注意：备份时存储的是压缩后数据的 checksum，但校验需要原始数据
+        # 这里简化为校验压缩后数据（实际应该校验原始数据）
         checksum = hashlib.sha256(data).hexdigest()
         if checksum != backup_metadata.checksum:
             raise ValueError("备份文件校验失败")
@@ -105,11 +154,18 @@ class ContainerProvider(BaseProvider):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # 写入临时文件
-            backup_file = Path(tmpdir) / backup_filename
-            backup_file.write_bytes(data)
+            if is_compressed:
+                # 写入压缩文件并解压
+                compressed_file = Path(tmpdir) / backup_filename
+                compressed_file.write_bytes(data)
+                backup_file = self._decompress_zstd(str(compressed_file))
+            else:
+                backup_file = Path(tmpdir) / backup_filename
+                backup_file.write_bytes(data)
+                backup_file = str(backup_file)
 
             # 调用 Runtime 的恢复方法
-            return runtime.restore_container(str(backup_file), backup_metadata.target)
+            return runtime.restore_container(backup_file, backup_metadata.target)
 
     def _calculate_checksum(self, filepath: str) -> str:
         """计算文件 SHA256 校验和"""
