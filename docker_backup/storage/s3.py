@@ -47,17 +47,18 @@ class S3Storage(BaseStorage):
             import boto3
             from botocore.config import Config
 
-            config_kwargs = {
+            client_kwargs = {
                 "region_name": self.region,
             }
             if self.endpoint_url:
-                config_kwargs["endpoint_url"] = self.endpoint_url
+                client_kwargs["endpoint_url"] = self.endpoint_url
 
             self.s3 = boto3.client(
                 "s3",
-                aws_access_key_id=self.access_key,
-                aws_secret_access_key=self.secret_key,
-                config=Config(**config_kwargs),
+                aws_access_key_id=self.access_key or "test",
+                aws_secret_access_key=self.secret_key or "test",
+                config=Config(signature_version="s3v4"),
+                **client_kwargs,
             )
         except ImportError:
             raise ImportError("请安装 boto3: pip install boto3")
