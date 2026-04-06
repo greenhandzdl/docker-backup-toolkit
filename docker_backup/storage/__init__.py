@@ -12,6 +12,7 @@ from docker_backup.storage.registry import (
 import docker_backup.storage.local  # noqa: F401
 import docker_backup.storage.s3  # noqa: F401
 import docker_backup.storage.nfs  # noqa: F401
+import docker_backup.storage.webdav  # noqa: F401
 
 __all__ = [
     "BaseStorage",

@@ -25,6 +25,7 @@ dependencies = [
     "croniter>=1.4.0",
     "boto3>=1.34.0",
     "zstandard>=0.23.0",
+    "requests>=2.31.0",
 ]
 
 [dependency-groups]

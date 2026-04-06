@@ -488,7 +488,7 @@ def channel_list():
 
 @channel.command("add")
 @click.option("--name", prompt="渠道名称", help="渠道名称")
-@click.option("--type", "type_", prompt="存储类型 (local/s3/nfs)", type=click.Choice(["local", "s3", "nfs"]), help="存储类型")
+@click.option("--type", "type_", prompt="存储类型 (local/s3/nfs/webdav)", type=click.Choice(["local", "s3", "nfs", "webdav"]), help="存储类型")
 @click.option("--path", prompt="存储路径", help="存储路径")
 @click.option("--enabled/--disabled", default=True, help="是否启用")
 def channel_add(name, type_, path, enabled):
