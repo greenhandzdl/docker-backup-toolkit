@@ -55,7 +55,7 @@ def _parse_webdav_url(base_path: str) -> tuple:
 class WebdavStorage(BaseStorage):
     """WebDAV 存储后端 (使用 HTTP/WebDAV 协议)"""
 
-    def __init__(self, base_path: str):
+    def __init__(self, base_path: str, auth: Optional[dict] = None):
         """
         初始化 WebDAV 存储
 
@@ -64,21 +64,28 @@ class WebdavStorage(BaseStorage):
         - webdav://host:port/path (无认证)
         - webdav://host/path
 
-        也支持通过环境变量配置:
-        - WEBDAV_URL: WebDAV 服务器 URL (例如 https://example.com/webdav)
-        - WEBDAV_USERNAME: 用户名 (可选)
-        - WEBDAV_PASSWORD: 密码 (可选)
+        认证方式 (按优先级):
+        1. auth 参数 (来自配置文件)
+        2. URL 中的用户名密码
+        3. 环境变量:
+           - WEBDAV_URL: WebDAV 服务器 URL
+           - WEBDAV_USERNAME: 用户名
+           - WEBDAV_PASSWORD: 密码
         """
-        super().__init__(base_path)
+        super().__init__(base_path, auth)
 
         # 解析 URL
-        self.host, self.port, self.username, self.password, self.remote_path, self.use_ssl = _parse_webdav_url(
+        self.host, self.port, url_username, url_password, self.remote_path, self.use_ssl = _parse_webdav_url(
             base_path
         )
 
-        # 也检查环境变量
-        self.username = self.username or os.environ.get("WEBDAV_USERNAME")
-        self.password = self.password or os.environ.get("WEBDAV_PASSWORD")
+        # 优先级: auth > URL > 环境变量
+        if self.auth and self.auth.get("username"):
+            self.username = self.auth.get("username", "")
+            self.password = self.auth.get("password", "")
+        else:
+            self.username = url_username or os.environ.get("WEBDAV_USERNAME", "")
+            self.password = url_password or os.environ.get("WEBDAV_PASSWORD", "")
 
         # 默认端口
         if not self.port:

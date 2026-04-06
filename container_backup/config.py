@@ -17,7 +17,7 @@ class StorageChannel:
     # 渠道名称（用于标识）
     name: str = ""
 
-    # 存储类型: "local", "s3", "nfs"
+    # 存储类型: "local", "s3", "nfs", "webdav"
     type: str = "local"
 
     # 存储路径
@@ -25,6 +25,15 @@ class StorageChannel:
 
     # 是否启用
     enabled: bool = True
+
+    # 认证类型: "none", "basic" (用户名密码), "access_key" (AWS 风格)
+    auth_type: str = "none"
+
+    # 用户名 (用于 basic auth 或 access key ID)
+    username: str = ""
+
+    # 密码 (用于 basic auth 或 secret key)
+    password: str = ""
 
 
 @dataclass
@@ -94,6 +103,9 @@ class Config:
                         name=c.get("name", ""),
                         type=c.get("type", "local"),
                         path=c.get("path", "~/.backup/container-backup-toolkit"),
+                    auth_type=c.get("auth_type", "none"),
+                    username=c.get("username", ""),
+                    password=c.get("password", ""),
                         enabled=c.get("enabled", True),
                     )
                     for c in channels_data
@@ -147,6 +159,9 @@ class Config:
                         "type": c.type,
                         "path": c.path,
                         "enabled": c.enabled,
+                    "auth_type": c.auth_type,
+                    "username": c.username,
+                    "password": c.password,
                     }
                     for c in self.plugin.channels
                 ],

@@ -11,8 +11,8 @@ from container_backup.storage.registry import register_storage
 class LocalStorage(BaseStorage):
     """本地文件系统存储后端"""
 
-    def __init__(self, base_path: str):
-        super().__init__(base_path)
+    def __init__(self, base_path: str, auth: Optional[dict] = None):
+        super().__init__(base_path, auth)
 
     @property
     def name(self) -> str:

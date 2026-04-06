@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 def get_default_backup_path() -> str:
     """获取默认备份目录"""
-    default_path = os.path.expanduser("~/.docker-backup")
+    default_path = os.path.expanduser("~/.container-backup-toolkit")
     Path(default_path).mkdir(parents=True, exist_ok=True)
     return default_path
 
@@ -37,7 +37,17 @@ def _get_storage_for_channel(channel) -> "BaseStorage":
     storage_class = get_storage_class(channel.type)
     if storage_class is None:
         raise ValueError(f"不支持的存储后端: {channel.type}")
-    return storage_class(channel.path)
+
+    # 准备认证信息
+    auth = None
+    if channel.auth_type != "none" and channel.username:
+        auth = {
+            "type": channel.auth_type,
+            "username": channel.username,
+            "password": channel.password,
+        }
+
+    return storage_class(channel.path, auth=auth)
 
 
 def _backup_to_channel(
@@ -75,7 +85,7 @@ def _copy_backup_to_channel(
 @click.option("--type", "-t", "backup_type", default="volume", help="备份类型 (volume/container/image)")
 @click.option("--runtime", "-r", default="docker", help="容器运行时 (docker/podman)")
 @click.option("--storage", "-s", default="local", help="存储后端 (local)")
-@click.option("--path", "-p", default=None, help="备份存储路径 (默认: ~/.docker-backup)")
+@click.option("--path", "-p", default=None, help="备份存储路径 (默认: ~/.container-backup-toolkit)")
 @click.option(
     "--all-channels",
     is_flag=True,
@@ -122,15 +132,41 @@ def backup(target, backup_type, runtime, storage, path, all_channels, channels, 
         raise click.Abort()
 
     # 初始化存储后端
-    storage_path = path or get_default_backup_path()
+    # 如果指定了 --all-channels 或 --channels，从配置中获取第一个启用的渠道作为主存储
+    storage_auth = None
+    if all_channels or channels:
+        from container_backup.config import get_config
+
+        cfg = get_config()
+        if all_channels:
+            target_channels = [ch for ch in cfg.plugin.channels if ch.enabled]
+        else:
+            channel_names = [c.strip() for c in channels.split(",")]
+            target_channels = [ch for ch in cfg.plugin.channels if ch.name in channel_names]
+
+        # 使用第一个渠道的配置作为主存储
+        if target_channels:
+            primary_channel = target_channels[0]
+            storage = primary_channel.type
+            storage_path = path or primary_channel.path
+
+            # 准备认证信息
+            if primary_channel.auth_type != "none" and primary_channel.username:
+             storage_auth = {
+                 "type": primary_channel.auth_type,
+                 "username": primary_channel.username,
+                 "password": primary_channel.password,
+             }
+    else:
+        storage_path = path or get_default_backup_path()
+
     storage_class = get_storage_class(storage)
     if storage_class is None:
         click.echo(f"错误: 不支持的存储后端 '{storage}'", err=True)
         raise click.Abort()
 
-    storage_instance = storage_class(storage_path)
+    storage_instance = storage_class(storage_path, auth=storage_auth)
 
-    # 如果没有指定目标，列出可用的目标
     if target is None:
         click.echo(f"可用目标 ({backup_type}):")
         targets = provider.list(runtime_instance)
@@ -203,7 +239,8 @@ def backup(target, backup_type, runtime, storage, path, all_channels, channels, 
 @click.option("--runtime", "-r", default="docker", help="容器运行时")
 @click.option("--storage", "-s", default="local", help="存储后端")
 @click.option("--path", "-p", default=None, help="备份存储路径")
-def restore(backup_id, backup_type, runtime, storage, path):
+@click.option("--channel", "-c", default=None, help="存储渠道 (从配置中读取)")
+def restore(backup_id, backup_type, runtime, storage, path, channel):
     """恢复备份"""
     # 验证备份类型
     provider = get_provider(backup_type)
@@ -225,13 +262,39 @@ def restore(backup_id, backup_type, runtime, storage, path):
         raise click.Abort()
 
     # 初始化存储后端
-    storage_path = path or get_default_backup_path()
+    # 如果指定了 --channel，从配置中获取渠道信息
+    if channel:
+        from container_backup.config import get_config
+
+        cfg = get_config()
+        target_channel = cfg.get_channel(channel)
+        if target_channel is None:
+            click.echo(f"错误: 未找到渠道 '{channel}'", err=True)
+            raise click.Abort()
+        if not target_channel.enabled:
+            click.echo(f"错误: 渠道 '{channel}' 已禁用", err=True)
+            raise click.Abort()
+        storage = target_channel.type
+        storage_path = path or target_channel.path
+
+        # 准备认证信息
+        storage_auth = None
+        if target_channel.auth_type != "none" and target_channel.username:
+            storage_auth = {
+                "type": target_channel.auth_type,
+                "username": target_channel.username,
+                "password": target_channel.password,
+            }
+    else:
+        storage_path = path or get_default_backup_path()
+        storage_auth = None
+
     storage_class = get_storage_class(storage)
     if storage_class is None:
         click.echo(f"错误: 不支持的存储后端 '{storage}'", err=True)
         raise click.Abort()
 
-    storage_instance = storage_class(storage_path)
+    storage_instance = storage_class(storage_path, auth=storage_auth)
 
     # 加载元数据
     metadata_filename = f"{backup_id}.meta.json"

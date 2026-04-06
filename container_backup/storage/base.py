@@ -1,5 +1,6 @@
 """存储后端基类定义"""
 
+import os
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import List, Optional
@@ -8,9 +9,12 @@ from typing import List, Optional
 class BaseStorage(ABC):
     """存储后端抽象基类"""
 
-    def __init__(self, base_path: str):
-        self.base_path = Path(base_path)
+    def __init__(self, base_path: str, auth: Optional[dict] = None):
+        # 展开路径中的 ~ 和环境变量
+        expanded_path = os.path.expanduser(os.path.expandvars(base_path))
+        self.base_path = Path(expanded_path)
         self.base_path.mkdir(parents=True, exist_ok=True)
+        self.auth = auth or {}
 
     @property
     @abstractmethod

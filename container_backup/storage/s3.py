@@ -11,18 +11,21 @@ from container_backup.storage.registry import register_storage
 class S3Storage(BaseStorage):
     """S3 兼容存储后端"""
 
-    def __init__(self, base_path: str):
+    def __init__(self, base_path: str, auth: Optional[dict] = None):
         """
         初始化 S3 存储
 
         base_path 格式: s3://bucket-name/prefix
-        或者通过环境变量配置:
-        - S3_ENDPOINT: S3 端点 URL (可选，默认 AWS S3)
-        - S3_ACCESS_KEY: Access Key
-        - S3_SECRET_KEY: Secret Key
-        - S3_REGION: 区域 (可选，默认 us-east-1)
+
+        认证方式 (按优先级):
+        1. auth 参数 (来自配置文件)
+        2. 环境变量:
+           - S3_ENDPOINT: S3 端点 URL (可选，默认 AWS S3)
+           - S3_ACCESS_KEY: Access Key
+           - S3_SECRET_KEY: Secret Key
+           - S3_REGION: 区域 (可选，默认 us-east-1)
         """
-        super().__init__(base_path)
+        super().__init__(base_path, auth)
 
         # 解析 bucket 和 prefix
         if base_path.startswith("s3://"):
@@ -36,10 +39,16 @@ class S3Storage(BaseStorage):
             self.bucket = parts[0]
             self.prefix = parts[1] if len(parts) > 1 else ""
 
-        # 从环境变量读取配置
+        # 从 auth 或环境变量读取配置
+        # auth 优先于环境变量
+        if self.auth and self.auth.get("username"):
+            self.access_key = self.auth.get("username", "")
+            self.secret_key = self.auth.get("password", "")
+        else:
+            self.access_key = os.environ.get("S3_ACCESS_KEY")
+            self.secret_key = os.environ.get("S3_SECRET_KEY")
+
         self.endpoint_url = os.environ.get("S3_ENDPOINT")
-        self.access_key = os.environ.get("S3_ACCESS_KEY")
-        self.secret_key = os.environ.get("S3_SECRET_KEY")
         self.region = os.environ.get("S3_REGION", "us-east-1")
 
         # 初始化 boto3 客户端
