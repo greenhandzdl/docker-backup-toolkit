@@ -35,6 +35,12 @@ env/
 # Project specific
 agents-todo.md
 
+# Test artifacts
+s3:
+webdav:
+/tmp/webdav_test/
+/tmp/s3_test/
+
 # OS
 .DS_Store
 Thumbs.db
