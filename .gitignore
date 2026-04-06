@@ -41,6 +41,9 @@ webdav:
 /tmp/webdav_test/
 /tmp/s3_test/
 
+# Progress tracking (not tracked in git)
+PHASE*_PROGRESS.md
+
 # OS
 .DS_Store
 Thumbs.db
