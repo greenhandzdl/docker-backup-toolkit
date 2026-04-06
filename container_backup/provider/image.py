@@ -13,12 +13,12 @@ try:
 except ImportError:
     ZSTD_AVAILABLE = False
 
-from docker_backup.provider.base import BackupMetadata, BaseProvider
-from docker_backup.provider.registry import register_provider
-from docker_backup.runtime.base import BaseRuntime, ImageInfo
+from container_backup.provider.base import BackupMetadata, BaseProvider
+from container_backup.provider.registry import register_provider
+from container_backup.runtime.base import BaseRuntime, ImageInfo
 
 if TYPE_CHECKING:
-    from docker_backup.storage.base import BaseStorage
+    from container_backup.storage.base import BaseStorage
 
 
 class ImageProvider(BaseProvider):

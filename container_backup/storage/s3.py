@@ -3,8 +3,8 @@
 import os
 from typing import List, Optional
 
-from docker_backup.storage.base import BaseStorage
-from docker_backup.storage.registry import register_storage
+from container_backup.storage.base import BaseStorage
+from container_backup.storage.registry import register_storage
 
 
 @register_storage("s3")

@@ -12,7 +12,7 @@ uv sync
 
 ```bash
 # 查看帮助
-uv run python -m docker_backup --help
+uv run python -m container_backup --help
 ```
 
 ## 开发

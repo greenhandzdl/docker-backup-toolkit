@@ -1,11 +1,13 @@
-"""Container 备份 Provider 实现"""
+"""Volume 备份 Provider 实现"""
 
 import hashlib
 import json
 import os
+import shutil
+import time
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional
 
 try:
     import zstandard as zstd
@@ -13,20 +15,20 @@ try:
 except ImportError:
     ZSTD_AVAILABLE = False
 
-from docker_backup.provider.base import BackupMetadata, BaseProvider
-from docker_backup.provider.registry import register_provider
-from docker_backup.runtime.base import BaseRuntime, ContainerInfo
+from container_backup.provider.base import BackupMetadata, BaseProvider
+from container_backup.provider.registry import register_provider
+from container_backup.runtime.base import BaseRuntime, VolumeInfo
 
 if TYPE_CHECKING:
-    from docker_backup.storage.base import BaseStorage
+    from container_backup.storage.base import BaseStorage
 
 
-class ContainerProvider(BaseProvider):
-    """容器备份 Provider"""
+class VolumeProvider(BaseProvider):
+    """卷备份 Provider"""
 
     def __init__(self):
-        self._name = "container"
-        self._backup_type = "container"
+        self._name = "volume"
+        self._backup_type = "volume"
 
     @property
     def name(self) -> str:
@@ -36,9 +38,9 @@ class ContainerProvider(BaseProvider):
     def backup_type(self) -> str:
         return self._backup_type
 
-    def list(self, runtime: BaseRuntime) -> List[ContainerInfo]:
-        """列出所有可备份的容器"""
-        return runtime.list_containers()
+    def list(self, runtime: BaseRuntime) -> List[VolumeInfo]:
+        """列出所有可备份的卷"""
+        return runtime.list_volumes()
 
     def _compress_zstd(self, filepath: str, level: int = 3) -> str:
         """使用 Zstd 压缩文件"""
@@ -68,23 +70,22 @@ class ContainerProvider(BaseProvider):
         self, runtime: BaseRuntime, target: str, storage: "BaseStorage",
         compress: bool = False, compress_level: int = 3
     ) -> BackupMetadata:
-        """执行容器备份"""
-        # 验证目标容器是否存在
-        containers = runtime.list_containers()
-        container = next((c for c in containers if c.name == target or c.id == target), None)
-        if container is None:
-            raise ValueError(f"容器不存在: {target}")
+        """执行卷备份"""
+        # 验证目标卷是否存在
+        volume = runtime.get_volume(target)
+        if volume is None:
+            raise ValueError(f"卷不存在: {target}")
 
         # 生成备份 ID
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup_id = f"container_{target}_{timestamp}"
+        backup_id = f"{target}_{timestamp}"
 
         # 创建临时备份文件
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # 调用 Runtime 的备份方法
-            backup_file = runtime.backup_container(target, tmpdir)
+            backup_file = runtime.backup_volume(target, tmpdir)
 
             # 如果启用压缩
             if compress and ZSTD_AVAILABLE:
@@ -105,7 +106,7 @@ class ContainerProvider(BaseProvider):
             # 移动到存储后端
             with open(backup_file, "rb") as f:
                 data = f.read()
-            storage_path = storage.save(data, filename)
+                storage_path = storage.save(data, filename)
 
             # 保存元数据
             metadata = BackupMetadata(
@@ -128,7 +129,7 @@ class ContainerProvider(BaseProvider):
         self, runtime: BaseRuntime, backup_metadata: BackupMetadata, storage: "BaseStorage",
         decompress: bool = False
     ) -> bool:
-        """执行容器恢复"""
+        """执行卷恢复"""
         # 检测压缩格式
         is_compressed = backup_metadata.storage_path.endswith(".zst")
 
@@ -142,7 +143,7 @@ class ContainerProvider(BaseProvider):
         if data is None:
             raise ValueError(f"备份文件不存在: {backup_filename}")
 
-        # 验证 checksum（对原始未压缩数据）
+        # 验证 checksum (对原始未压缩数据)
         # 注意：备份时存储的是压缩后数据的 checksum，但校验需要原始数据
         # 这里简化为校验压缩后数据（实际应该校验原始数据）
         checksum = hashlib.sha256(data).hexdigest()
@@ -165,7 +166,7 @@ class ContainerProvider(BaseProvider):
                 backup_file = str(backup_file)
 
             # 调用 Runtime 的恢复方法
-            return runtime.restore_container(backup_file, backup_metadata.target)
+            return runtime.restore_volume(backup_file, backup_metadata.target)
 
     def _calculate_checksum(self, filepath: str) -> str:
         """计算文件 SHA256 校验和"""
@@ -177,4 +178,4 @@ class ContainerProvider(BaseProvider):
 
 
 # 注册 Provider
-register_provider(ContainerProvider())
+register_provider(VolumeProvider())

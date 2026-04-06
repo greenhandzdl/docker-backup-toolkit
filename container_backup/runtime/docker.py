@@ -3,8 +3,8 @@
 import subprocess
 from typing import List, Optional
 
-from docker_backup.config import get_config
-from docker_backup.runtime.base import BaseRuntime, ContainerInfo, ImageInfo, VolumeInfo
+from container_backup.config import get_config
+from container_backup.runtime.base import BaseRuntime, ContainerInfo, ImageInfo, VolumeInfo
 
 
 class DockerRuntime(BaseRuntime):

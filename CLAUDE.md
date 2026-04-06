@@ -38,7 +38,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 uv sync
 
 # 运行项目
-uv run python -m docker_backup --help
+uv run python -m container_backup --help
 
 # 发布到 PyPI（CI/CD 自动触发）
 # 推送 tag 触发 GitHub Actions: git tag v0.1.0 && git push --tags

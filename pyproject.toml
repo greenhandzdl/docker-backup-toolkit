@@ -35,10 +35,10 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["docker_backup"]
+packages = ["container_backup"]
 
 [project.scripts]
-docker-backup = "docker_backup.cli:main"
+container-backup = "container_backup.cli:main"
 
 [build-system]
 requires = ["hatchling"]

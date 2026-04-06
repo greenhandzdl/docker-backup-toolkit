@@ -8,8 +8,8 @@ from urllib.parse import urlparse, quote
 import requests
 from requests.auth import HTTPBasicAuth
 
-from docker_backup.storage.base import BaseStorage
-from docker_backup.storage.registry import register_storage
+from container_backup.storage.base import BaseStorage
+from container_backup.storage.registry import register_storage
 
 
 def _parse_webdav_url(base_path: str) -> tuple:

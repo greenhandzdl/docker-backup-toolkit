@@ -222,7 +222,7 @@ class Scheduler:
         import subprocess
 
         cmd = [
-            "python", "-m", "docker_backup",
+            "python", "-m", "container_backup",
             "backup",
             task.target,
             "--type", task.backup_type,

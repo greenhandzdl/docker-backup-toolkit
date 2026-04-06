@@ -2,7 +2,7 @@
 
 from typing import Dict, Optional
 
-from docker_backup.provider.base import BaseProvider
+from container_backup.provider.base import BaseProvider
 
 # 全局 Provider 注册表
 PROVIDERS: Dict[str, BaseProvider] = {}

@@ -1,7 +1,7 @@
 """Runtime 模块 - 容器运行时抽象层"""
 
-from docker_backup.runtime.base import BaseRuntime
-from docker_backup.runtime.docker import DockerRuntime
+from container_backup.runtime.base import BaseRuntime
+from container_backup.runtime.docker import DockerRuntime
 
 __all__ = ["BaseRuntime", "DockerRuntime"]
 

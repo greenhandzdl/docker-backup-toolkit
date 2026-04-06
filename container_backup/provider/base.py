@@ -3,10 +3,10 @@
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Dict, List
 
-from docker_backup.runtime.base import BaseRuntime
+from container_backup.runtime.base import BaseRuntime
 
 if TYPE_CHECKING:
-    from docker_backup.storage.base import BaseStorage
+    from container_backup.storage.base import BaseStorage
 
 
 class BackupMetadata:

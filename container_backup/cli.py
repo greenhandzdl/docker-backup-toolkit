@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 import click
 
-from docker_backup.provider.base import BackupMetadata
-from docker_backup.provider.registry import get_provider, list_providers
-from docker_backup.runtime import get_runtime
-from docker_backup.storage.registry import get_storage_class
+from container_backup.provider.base import BackupMetadata
+from container_backup.provider.registry import get_provider, list_providers
+from container_backup.runtime import get_runtime
+from container_backup.storage.registry import get_storage_class
 
 if TYPE_CHECKING:
-    from docker_backup.storage.base import BaseStorage
+    from container_backup.storage.base import BaseStorage
 
 
 def get_default_backup_path() -> str:
@@ -32,7 +32,7 @@ def cli():
 
 def _get_storage_for_channel(channel) -> "BaseStorage":
     """根据渠道获取存储实例"""
-    from docker_backup.storage.base import BaseStorage
+    from container_backup.storage.base import BaseStorage
 
     storage_class = get_storage_class(channel.type)
     if storage_class is None:
@@ -144,7 +144,7 @@ def backup(target, backup_type, runtime, storage, path, all_channels, channels, 
     # 获取需要备份的渠道列表
     target_channels = []
     if all_channels or channels:
-        from docker_backup.config import get_config
+        from container_backup.config import get_config
 
         cfg = get_config()
         if all_channels:
@@ -241,7 +241,7 @@ def restore(backup_id, backup_type, runtime, storage, path):
         click.echo(f"错误: 备份元数据不存在: {metadata_filename}", err=True)
         raise click.Abort()
 
-    from docker_backup.provider.base import BackupMetadata
+    from container_backup.provider.base import BackupMetadata
 
     try:
         metadata = BackupMetadata.from_dict(json.loads(metadata_data.decode()))
@@ -324,7 +324,7 @@ def info():
         click.echo(" (无)")
 
     # 显示存储后端信息
-    from docker_backup.storage.registry import list_storages
+    from container_backup.storage.registry import list_storages
 
     storages = list_storages()
     click.echo("可用存储后端:")
@@ -338,7 +338,7 @@ def info():
     click.echo(f"默认备份路径: {get_default_backup_path()}")
 
     # 显示当前插件配置
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     config = get_config()
     click.echo("插件配置:")
@@ -358,7 +358,7 @@ def config():
 @config.command("show")
 def config_show():
     """显示当前配置"""
-    from docker_backup.config import get_config, DEFAULT_CONFIG_DIR
+    from container_backup.config import get_config, DEFAULT_CONFIG_DIR
 
     cfg = get_config()
     click.echo(f"配置文件目录: {DEFAULT_CONFIG_DIR}")
@@ -387,7 +387,7 @@ def config_show():
 @click.argument("image")
 def config_set_image(image):
     """设置插件镜像"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     cfg.plugin.image = image
@@ -406,7 +406,7 @@ def config_set_pull_policy(policy):
         click.echo(f"可用策略: {', '.join(valid_policies)}", err=True)
         raise click.Abort()
 
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     cfg.plugin.pull_policy = policy
@@ -419,7 +419,7 @@ def config_set_pull_policy(policy):
 @click.argument("registry")
 def config_set_registry(registry):
     """设置镜像仓库地址（用于加速拉取）"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     cfg.plugin.registry = registry
@@ -439,7 +439,7 @@ def config_set_timeout(seconds):
         click.echo("错误: 超时时间必须大于 0", err=True)
         raise click.Abort()
 
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     cfg.plugin.timeout = seconds
@@ -452,7 +452,7 @@ def config_set_timeout(seconds):
 @click.argument("editor")
 def config_set_editor(editor):
     """设置配置文件编辑器（优先于环境变量 EDITOR）"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     cfg.runtime.editor = editor
@@ -473,7 +473,7 @@ def channel():
 @channel.command("list")
 def channel_list():
     """列出所有存储渠道"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     click.echo("存储渠道列表:")
@@ -493,7 +493,7 @@ def channel_list():
 @click.option("--enabled/--disabled", default=True, help="是否启用")
 def channel_add(name, type_, path, enabled):
     """添加存储渠道"""
-    from docker_backup.config import get_config, StorageChannel
+    from container_backup.config import get_config, StorageChannel
 
     cfg = get_config()
 
@@ -523,7 +523,7 @@ def channel_add(name, type_, path, enabled):
 @click.argument("name")
 def channel_remove(name):
     """删除存储渠道"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
 
@@ -540,7 +540,7 @@ def channel_remove(name):
 @click.argument("name")
 def channel_enable(name):
     """启用存储渠道"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
 
@@ -557,7 +557,7 @@ def channel_enable(name):
 @click.argument("name")
 def channel_disable(name):
     """禁用存储渠道"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
 
@@ -574,7 +574,7 @@ def channel_disable(name):
 @click.argument("name")
 def channel_show(name):
     """显示渠道详情"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     ch = cfg.get_channel(name)
@@ -592,7 +592,7 @@ def channel_show(name):
 @config.command("init")
 def config_init():
     """初始化配置文件（使用默认值）"""
-    from docker_backup.config import get_config
+    from container_backup.config import get_config
 
     cfg = get_config()
     config_file = cfg.save()
@@ -608,7 +608,7 @@ def config_edit():
     import subprocess
     import sys
 
-    from docker_backup.config import get_config_path, get_config
+    from container_backup.config import get_config_path, get_config
 
     config_file = get_config_path()
 
@@ -662,7 +662,7 @@ def schedule():
 @schedule.command("list")
 def schedule_list():
     """列出所有定时任务"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
     tasks = scheduler.list_tasks()
@@ -709,7 +709,7 @@ def schedule_list():
 @click.option("--interval", "interval_seconds", type=int, default=3600, help="间隔秒数 (当 schedule_type 为 interval 时)")
 def schedule_add(name, target, backup_type, runtime, storage, path, schedule_type, cron, interval_seconds):
     """添加定时任务"""
-    from docker_backup.scheduler import get_scheduler, ScheduleTask
+    from container_backup.scheduler import get_scheduler, ScheduleTask
 
     scheduler = get_scheduler()
 
@@ -745,7 +745,7 @@ def schedule_add(name, target, backup_type, runtime, storage, path, schedule_typ
 @click.argument("name")
 def schedule_remove(name):
     """删除定时任务"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
 
@@ -760,7 +760,7 @@ def schedule_remove(name):
 @click.argument("name")
 def schedule_enable(name):
     """启用定时任务"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
 
@@ -775,7 +775,7 @@ def schedule_enable(name):
 @click.argument("name")
 def schedule_disable(name):
     """禁用定时任务"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
 
@@ -790,7 +790,7 @@ def schedule_disable(name):
 @click.argument("name")
 def schedule_run(name):
     """立即执行定时任务"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
     task = scheduler.get_task(name)
@@ -813,7 +813,7 @@ def schedule_run(name):
 @click.option("--daemon", is_flag=True, default=False, help="作为守护进程运行")
 def schedule_start(daemon):
     """启动定时任务调度器"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
 
@@ -846,7 +846,7 @@ def schedule_start(daemon):
 @schedule.command("stop")
 def schedule_stop():
     """停止定时任务调度器"""
-    from docker_backup.scheduler import get_scheduler
+    from container_backup.scheduler import get_scheduler
 
     scheduler = get_scheduler()
     scheduler.stop()

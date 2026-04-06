@@ -2,7 +2,7 @@
 
 from typing import Dict, Optional
 
-from docker_backup.storage.base import BaseStorage
+from container_backup.storage.base import BaseStorage
 
 # 全局存储后端注册表
 STORAGES: Dict[str, type[BaseStorage]] = {}
